@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { ZoomIn, ZoomOut } from "lucide-react";
 
 type Props = {
   style: string;
@@ -18,34 +19,30 @@ export default function RingLivePreview({
   metal,
   setting,
 }: Props) {
-  const [view, setView] = useState(1);
+  const [view, setView] = useState<1 | 2>(1);
+  const [zoomed, setZoomed] = useState(false);
   const [currentSrc, setCurrentSrc] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const cache = useRef<Map<string, { view1: string; view2: string }>>(new Map());
 
-  /* Build filesystem fallback path */
-  const buildFallbackPath = (v: number, c: string = carat) =>
-    `/studio/rings/${style}/${shape}/${c}/${metal}/${setting}/view${v}.jpg`;
-
-  /* Load image: try API first, then filesystem */
   useEffect(() => {
     let mounted = true;
-    setLoading(true);
-
     const comboKey = `${style}|${shape}|${carat}|${metal}|${setting}`;
 
     async function loadImage() {
-      // Check cache first
       const cached = cache.current.get(comboKey);
       if (cached) {
         const src = view === 1 ? cached.view1 : cached.view2;
         if (src) {
-          if (mounted) { setCurrentSrc(src); setLoading(false); }
+          if (mounted) {
+            setCurrentSrc(src);
+            setLoading(false);
+          }
           return;
         }
       }
 
-      // Try API (Cloudinary images)
+      setLoading(true);
       try {
         const res = await fetch(
           `/api/ring-preview?style=${encodeURIComponent(style)}&shape=${encodeURIComponent(shape)}&carat=${encodeURIComponent(carat)}&metal=${encodeURIComponent(metal)}&setting=${encodeURIComponent(setting)}`
@@ -53,78 +50,118 @@ export default function RingLivePreview({
 
         if (res.ok) {
           const data = await res.json();
-          cache.current.set(comboKey, { view1: data.view1Url, view2: data.view2Url || data.view1Url });
-          const src = view === 1 ? data.view1Url : (data.view2Url || data.view1Url);
-          if (mounted) { setCurrentSrc(src); setLoading(false); }
+          const v1 = data.view1Url || "";
+          const v2 = data.view2Url || v1;
+          cache.current.set(comboKey, { view1: v1, view2: v2 });
+
+          // Preload alternate view for instant toggle
+          const alt = view === 1 ? v2 : v1;
+          if (alt && typeof window !== "undefined") {
+            const pre = new Image();
+            pre.src = alt;
+          }
+
+          const src = view === 1 ? v1 : v2;
+          if (mounted) {
+            setCurrentSrc(src);
+            setLoading(false);
+          }
           return;
         }
-      } catch (e) {
-        // API failed
+      } catch {
+        // Ignore network errors
       }
 
-      // No uploaded image found — show blank preview
-      if (mounted) { setCurrentSrc(""); setLoading(false); }
+      if (mounted) {
+        setCurrentSrc("");
+        setLoading(false);
+      }
     }
 
     loadImage();
-
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [style, shape, carat, metal, setting, view]);
 
   return (
-    <motion.div
-      className="rounded-2xl border border-white/70 bg-white/90 backdrop-blur shadow-[0_20px_50px_rgba(15,23,42,0.22)] p-4 flex flex-col"
-      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.45, ease: "easeOut" }}
+    <div
+      className="relative w-full aspect-square max-h-[540px] flex items-center justify-center overflow-hidden select-none"
+      style={{
+        background: "radial-gradient(circle at 50% 46%, #ffffff 38%, #f7f5f0 100%)",
+      }}
     >
-      {/* ================= PREVIEW ================= */}
-      <div className="relative w-full aspect-[4/5] rounded-2xl flex items-center justify-center overflow-hidden bg-white">
-        <AnimatePresence mode="wait">
-          {currentSrc && (
-            <motion.img
-              key={currentSrc}
-              src={currentSrc}
-              alt="Ring Preview"
-              className="absolute max-h-[80%] object-contain drop-shadow-xl"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.35, ease: "easeOut" }}
-              draggable={false}
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Loading Overlay */}
-        {loading && (
-          <div className="absolute inset-0 bg-white/50 backdrop-blur-sm flex items-center justify-center">
-            <div className="w-8 h-8 border-2 border-gray-200 border-t-gray-600 rounded-full animate-spin" />
-          </div>
-        )}
+      {/* Top-Left Subtle Atelier Tag */}
+      <div className="absolute top-4 left-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-white/85 backdrop-blur-sm border border-[#EAE6DF] rounded-[2px]">
+        <span className="w-1.5 h-1.5 rounded-full bg-[#b09474]" />
+        <span className="text-[10px] font-semibold tracking-[0.18em] text-[#555555] uppercase">
+          Live Preview
+        </span>
       </div>
 
-      {/* ================= CONTROLS ================= */}
-      <div className="flex justify-center gap-3 mt-4">
-        <button
-          onClick={() => setView(1)}
-          className={`px-4 py-1.5 rounded-full text-xs border transition-all ${view === 1
-            ? "bg-black text-white border-black shadow-sm"
-            : "bg-white text-gray-700 border-gray-300 hover:border-gray-500"
+      {/* Top-Right Zoom Toggle */}
+      <button
+        type="button"
+        onClick={() => setZoomed((z) => !z)}
+        aria-label={zoomed ? "Zoom out" : "Zoom in"}
+        title={zoomed ? "Reset zoom" : "Inspect detail"}
+        className="absolute top-4 right-4 z-10 w-8 h-8 flex items-center justify-center bg-white/90 backdrop-blur-sm border border-[#EAE6DF] rounded-[2px] text-[#333333] hover:border-[#111111] hover:text-[#111111] transition-colors cursor-pointer"
+      >
+        {zoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
+      </button>
+
+      {/* Ring Render */}
+      <AnimatePresence mode="wait">
+        {currentSrc && (
+          <motion.img
+            key={currentSrc}
+            src={currentSrc}
+            alt="Bespoke Ring Preview"
+            onClick={() => setZoomed((z) => !z)}
+            className={`w-[86%] h-[86%] object-contain transition-transform duration-500 ease-out cursor-zoom-in ${
+              zoomed ? "scale-[1.32] cursor-zoom-out" : "scale-100 hover:scale-[1.03]"
             }`}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: zoomed ? 1.32 : 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
+            draggable={false}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Loading Spinner */}
+      {loading && (
+        <div className="absolute inset-0 bg-white/45 backdrop-blur-[2px] flex items-center justify-center z-20">
+          <div className="w-7 h-7 border border-[#d4d4d8] border-t-[#111111] rounded-full animate-spin" />
+        </div>
+      )}
+
+      {/* Floating Bottom Segmented View Switcher (Zero Dead Space) */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center p-1 bg-white/92 backdrop-blur-md border border-[#E5E2DC] rounded-[2px] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
+        <button
+          type="button"
+          onClick={() => setView(1)}
+          className={`px-4 py-1.5 text-[10.5px] font-semibold tracking-[0.12em] uppercase rounded-[1px] transition-all cursor-pointer ${
+            view === 1
+              ? "bg-[#111111] text-white"
+              : "bg-transparent text-[#666666] hover:text-[#111111]"
+          }`}
         >
           Front View
         </button>
         <button
+          type="button"
           onClick={() => setView(2)}
-          className={`px-4 py-1.5 rounded-full text-xs border transition-all ${view === 2
-            ? "bg-black text-white border-black shadow-sm"
-            : "bg-white text-gray-700 border-gray-300 hover:border-gray-500"
-            }`}
+          className={`px-4 py-1.5 text-[10.5px] font-semibold tracking-[0.12em] uppercase rounded-[1px] transition-all cursor-pointer ${
+            view === 2
+              ? "bg-[#111111] text-white"
+              : "bg-transparent text-[#666666] hover:text-[#111111]"
+          }`}
         >
           Angle View
         </button>
       </div>
-    </motion.div>
+    </div>
   );
 }

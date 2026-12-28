@@ -328,11 +328,12 @@ export default function RingStudioPage() {
             </div>
 
             {/* ─── Step-by-Step Controls ─── */}
-            <div className="py-6 space-y-7">
+            <div className="py-5 space-y-5">
               {/* 1. RING METAL (2-Row Mangrove PDP Signature Selector) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
                   <FieldHeader
+                    step="01"
                     label="Metal Color"
                     value={selectedMetal ? `${selectedMetal.color} Gold` : undefined}
                   />
@@ -387,7 +388,7 @@ export default function RingStudioPage() {
 
               {/* 2. RING STYLE */}
               <div>
-                <FieldHeader label="Ring Style" value={selectedStyle?.name} />
+                <FieldHeader step="02" label="Ring Style" value={selectedStyle?.name} />
                 <Carousel id="style-scroll">
                   {ringStyles.map((opt) => {
                     const active = styleId === opt.id;
@@ -421,7 +422,7 @@ export default function RingStudioPage() {
 
               {/* 3. DIAMOND SHAPE */}
               <div>
-                <FieldHeader label="Diamond Shape" value={selectedShape?.name} />
+                <FieldHeader step="03" label="Diamond Shape" value={selectedShape?.name} />
                 <div className="grid grid-cols-4 gap-2.5">
                   {shapes.map((shape) => {
                     const active = shapeId === shape.id;
@@ -452,9 +453,10 @@ export default function RingStudioPage() {
               </div>
 
               {/* 4. CARAT WEIGHT & DIAMOND QUALITY (Side-by-side crisp editorial pills) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
                   <FieldHeader
+                    step="04"
                     label="Total Carat Weight"
                     value={selectedCarat ? `${selectedCarat.value} CT` : undefined}
                   />
@@ -508,7 +510,7 @@ export default function RingStudioPage() {
 
               {/* 5. SETTING STYLE */}
               <div>
-                <FieldHeader label="Setting Style" value={selectedSetting?.name} />
+                <FieldHeader step="05" label="Setting Style" value={selectedSetting?.name} />
                 <Carousel id="setting-scroll">
                   {settings.map((s) => {
                     const active = settingId === s.id;
@@ -606,9 +608,14 @@ export default function RingStudioPage() {
 /*  SUB-COMPONENTS                                                 */
 /* ═══════════════════════════════════════════════════════════════ */
 
-function FieldHeader({ label, value }: { label: string; value?: string }) {
+function FieldHeader({ step, label, value }: { step?: string; label: string; value?: string }) {
   return (
-    <div className="flex items-center gap-1.5 mb-2.5 text-[11px] font-semibold tracking-[0.1em] uppercase">
+    <div className="flex items-center gap-2 mb-2 text-[11px] font-semibold tracking-[0.1em] uppercase">
+      {step && (
+        <span className="text-[10px] font-medium tracking-[0.06em] text-[#b09474] tabular-nums">
+          {step}
+        </span>
+      )}
       <span className="text-[#666666]">{label}:</span>
       {value && <span className="text-[#111111] font-semibold">{value}</span>}
     </div>
