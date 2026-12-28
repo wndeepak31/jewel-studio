@@ -12,7 +12,7 @@ export async function POST(request: Request) {
             shapeId,
         } = await request.json()
 
-        const [ringStyle, metal, diamond, setting, caratOption, globalSettings, diamondRate] = await Promise.all([
+        const [ringStyle, metal, diamond, setting, caratOption, globalSettings, diamondRate, shape] = await Promise.all([
             prisma.ringStyle.findUnique({ where: { id: ringStyleId } }),
             prisma.metal.findUnique({ where: { id: metalId } }),
             prisma.diamond.findUnique({ where: { id: diamondId } }),
@@ -28,7 +28,8 @@ export async function POST(request: Request) {
                         diamondId,
                     }
                 }
-            }) : null
+            }) : null,
+            shapeId ? prisma.shape.findUnique({ where: { id: shapeId } }) : null,
         ])
 
         if (!ringStyle || !metal || !diamond || !setting || !caratOption || !globalSettings) {
@@ -38,6 +39,64 @@ export async function POST(request: Request) {
         // 1. Determine purity factor
         const purityKarat = parseFloat(metal.purity.replace('K', '')) || 14
         const metalPurity = purityKarat / 24
+
+        // Primary: Calculate live price using centralized Mangrove Price Manager hub
+        const pricingHubUrl =
+            process.env.MANGROVE_PRICING_API_URL ||
+            'https://mangrove-price-manager-production.up.railway.app/api/ring-studio'
+        const pricingShop = process.env.MANGROVE_SHOP_DOMAIN || 'm08tzc-fs.myshopify.com'
+        const purityKey = purityKarat >= 18 ? '18K' : purityKarat <= 10 ? '9K' : '14K'
+        const diamondClarity = (diamond.clarity || '').toUpperCase()
+        const mappedQuality = diamondClarity.includes('VVS') ? 'VVS-GH' : 'VS-GH'
+
+        try {
+            const hubRes = await fetch(pricingHubUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    shop: pricingShop,
+                    ringStyleId: ringStyle.name,
+                    headStyleId: setting.name,
+                    shape: shape?.name || 'Round',
+                    carat: caratOption.value,
+                    purity: purityKey,
+                    quality: mappedQuality,
+                }),
+                cache: 'no-store',
+            })
+            if (hubRes.ok) {
+                const hubJson = await hubRes.json()
+                const b = hubJson?.breakdown
+                if (hubJson?.ok && b && Number.isFinite(b.finalPrice)) {
+                    return NextResponse.json({
+                        finalPrice: Math.round(b.finalPrice),
+                        source: 'mangrove-price-manager',
+                        breakdown: {
+                            goldRate24k: Math.round(b.metalRatePerGram / metalPurity),
+                            metalPurity,
+                            purityLabel: metal.purity,
+                            shankWeight: b.shankWeightGrams,
+                            headWeight: b.headWeightGrams,
+                            totalWeight: b.totalGoldWeightGrams,
+                            goldCost: Math.round(b.metalCost),
+                            labourRate: b.makingRatePerGram,
+                            totalLabour: Math.round(b.makingCost),
+                            diamondPrice: Math.round(b.centerDiamond?.cost || 0),
+                            sideStoneWeight: b.sideDiamonds?.carat || 0,
+                            sideStoneRate: b.sideDiamonds?.ratePerCt || 0,
+                            sideStoneCost: Math.round(b.sideDiamonds?.cost || 0),
+                            usingShapeRate: true,
+                            matchedSieve: b.centerDiamond?.matchedSieve || '-',
+                            taxPercent: b.taxPercent || 0,
+                            taxAmount: Math.round(b.taxAmount || 0),
+                            ringPrice: Math.round(b.finalPrice),
+                        }
+                    })
+                }
+            }
+        } catch (hubErr) {
+            console.warn('Mangrove Price Manager hub unreachable, falling back to local pricing:', hubErr)
+        }
 
         // 2. Get correct weights based on purity
         const shankWeight = purityKarat >= 18 ? ringStyle.weight18k : ringStyle.weight14k
