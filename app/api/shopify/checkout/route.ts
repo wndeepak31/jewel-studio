@@ -25,8 +25,10 @@ export async function POST(request: Request) {
                             price: price,
                             quantity: 1,
                             properties: [
-                                ...Object.entries(properties).map(([name, value]) => ({ name, value })),
-                                { name: "Ring Preview", value: image || "" }
+                                ...Object.entries(properties)
+                                    .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '')
+                                    .map(([name, value]) => ({ name, value: String(value) })),
+                                ...(image ? [{ name: "_Ring Preview", value: image }] : [])
                             ]
                         }
                     ],
@@ -43,7 +45,13 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Failed to create Shopify order' }, { status: 500 })
         }
 
-        return NextResponse.json({ checkout_url: data.draft_order.invoice_url })
+        let checkoutUrl = String(data.draft_order.invoice_url || '')
+        if (checkoutUrl) {
+            const sep = checkoutUrl.includes('?') ? '&' : '?'
+            checkoutUrl = `${checkoutUrl}${sep}locale=en-IN`
+        }
+
+        return NextResponse.json({ checkout_url: checkoutUrl })
     } catch (error: any) {
         console.error('Checkout API error:', error)
         return NextResponse.json({ 
